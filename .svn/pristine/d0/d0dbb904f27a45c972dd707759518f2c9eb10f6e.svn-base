@@ -1,0 +1,914 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Search, Plus, User, Building2, Info, Eye, Check, Clock, X, ChevronDown, Settings, Database, Globe, FileText as FileTextIcon } from 'lucide-react';
+import { useCaseStore, TrademarkItem, RespondentInfo, AVAILABLE_SEARCH_TASKS } from '../store/useCaseStore';
+import { Button } from './ui/Button';
+import { Input } from './ui/Input';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/Card';
+import { cn } from './ui/Button';
+
+// 商标类别列表（1-45类）
+const TRADEMARK_CATEGORIES = Array.from({ length: 45 }, (_, i) => ({
+  code: String(i + 1).padStart(2, '0'),
+  label: `第${i + 1}类`
+}));
+
+export const BasicInfoCard = () => {
+  const { updateBasicInfo, basicInfo, addRespondentTrademark, removeRespondentTrademark, setPanelMode, startSearch, configuredSearchTasks, setConfiguredSearchTasks } = useCaseStore();
+  
+  // Local state for inputs
+  const [respondentInput, setRespondentInput] = useState('');
+  const [tmNumber, setTmNumber] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [availableCategories, setAvailableCategories] = useState<string[]>([]); // 支持的类别列表
+  const [opponentInput, setOpponentInput] = useState('');
+  
+  // UI state
+  const [showRespondentResults, setShowRespondentResults] = useState(false);
+  const [showOpponentResults, setShowOpponentResults] = useState(false);
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchResult, setSearchResult] = useState<{ found: boolean; name?: string; data?: Partial<TrademarkItem> } | null>(null);
+  const [showSearchConfigModal, setShowSearchConfigModal] = useState(false);
+
+  // Mock opponent list
+  const mockOpponents = [
+    '北京某某知识产权代理有限公司',
+    '上海某某律师事务所',
+    '广州某某科技股份有限公司',
+    '深圳某某咨询有限公司',
+    '张某某',
+    '李某某',
+  ];
+
+  // Mock Search Respondent
+  const handleRespondentSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setRespondentInput(val);
+    setShowRespondentResults(val.length > 1);
+  };
+
+  // Generate complete company info
+  const generateCompanyInfo = (name: string, isOpponent: boolean = false): RespondentInfo => {
+    const isCompany = name.length > 4;
+    if (!isCompany) {
+      return {
+        name,
+        type: '自然人',
+        source: 'system'
+      };
+    }
+
+    // Generate data based on company name
+    const companyDataMap: Record<string, Partial<RespondentInfo>> = {
+      '苏州某某科技有限公司': {
+        abbreviation: '苏州科技',
+        creditCode: '91320594MA1WXXXXXX',
+        legalRepresentative: '张某某',
+        establishmentDate: '2018/5/20',
+        registeredCapital: '5000万元',
+        paidInCapital: '4500万元',
+        registeredAddress: '江苏省苏州市工业园区星海街200号 邮编215021',
+        companyType: '有限责任公司',
+        businessTerm: '2018/5/20 至 长期',
+        employeeScale: '100-499人',
+        insuredEmployees: '156 (2024年报)',
+        registrationAuthority: '苏州市市场监督管理局',
+        phone: '0512-62888888',
+        email: 'contact@suzhou-tech.com',
+        website: 'https://www.suzhou-tech.com',
+        description: '苏州某某科技有限公司专注于软件开发、信息技术咨询服务、电子产品销售等领域，致力于为客户提供优质的技术解决方案。',
+        businessScope: '软件开发；信息技术咨询服务；电子产品销售；计算机系统集成；网络技术服务；数据处理和存储服务；技术开发、技术转让、技术咨询、技术服务；货物进出口、技术进出口。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '北京某某商贸有限公司': {
+        abbreviation: '北京商贸',
+        creditCode: '91110000MA2XXXXXXX',
+        legalRepresentative: '李某某',
+        establishmentDate: '2015/3/15',
+        registeredCapital: '3000万元',
+        paidInCapital: '3000万元',
+        registeredAddress: '北京市朝阳区建国路88号SOHO现代城A座1001室 邮编100025',
+        companyType: '有限责任公司',
+        businessTerm: '2015/3/15 至 2035/3/14',
+        employeeScale: '50-99人',
+        insuredEmployees: '78 (2024年报)',
+        registrationAuthority: '北京市市场监督管理局',
+        phone: '010-88888888',
+        email: 'info@beijing-trade.com',
+        website: 'https://www.beijing-trade.com',
+        description: '北京某某商贸有限公司主要从事商品批发零售、贸易代理等业务，为客户提供一站式的商贸服务。',
+        businessScope: '销售日用品、服装、鞋帽、化妆品、电子产品、计算机、软件及辅助设备；货物进出口、技术进出口、代理进出口；经济贸易咨询；企业管理咨询；会议服务；承办展览展示活动。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '北京某某知识产权代理有限公司': {
+        abbreviation: '北京知产',
+        creditCode: '91110000MA01234567',
+        legalRepresentative: '赵某某',
+        establishmentDate: '2010/8/10',
+        registeredCapital: '2000万元',
+        paidInCapital: '2000万元',
+        registeredAddress: '北京市海淀区中关村大街1号海龙大厦15层 邮编100080',
+        companyType: '有限责任公司',
+        businessTerm: '2010/8/10 至 长期',
+        employeeScale: '200-299人',
+        insuredEmployees: '245 (2024年报)',
+        registrationAuthority: '北京市市场监督管理局',
+        phone: '010-88889999',
+        email: 'contact@ip-agent.com',
+        website: 'https://www.ip-agent.com',
+        description: '北京某某知识产权代理有限公司是一家专业的知识产权服务机构，提供商标、专利、版权等知识产权代理服务，致力于保护客户的知识产权权益。',
+        businessScope: '知识产权代理；商标代理；专利代理；版权代理；法律咨询；企业管理咨询；技术开发、技术转让、技术咨询、技术服务；会议服务；承办展览展示活动。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '上海某某律师事务所': {
+        abbreviation: '上海律所',
+        creditCode: '91310000MA02345678',
+        legalRepresentative: '陈某某',
+        establishmentDate: '2012/3/5',
+        registeredCapital: '500万元',
+        paidInCapital: '500万元',
+        registeredAddress: '上海市黄浦区南京东路100号外滩中心20层 邮编200001',
+        companyType: '特殊普通合伙企业',
+        businessTerm: '2012/3/5 至 长期',
+        employeeScale: '50-99人',
+        insuredEmployees: '68 (2024年报)',
+        registrationAuthority: '上海市市场监督管理局',
+        phone: '021-68888888',
+        email: 'info@shanghai-law.com',
+        website: 'https://www.shanghai-law.com',
+        description: '上海某某律师事务所是一家综合性律师事务所，提供民商事、知识产权、公司法律事务等全方位的法律服务。',
+        businessScope: '法律服务；法律咨询；代理诉讼；非诉讼法律事务；知识产权法律服务；企业法律顾问服务。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '广州某某科技股份有限公司': {
+        abbreviation: '广州科技',
+        creditCode: '91440000MA03456789',
+        legalRepresentative: '刘某某',
+        establishmentDate: '2016/9/1',
+        registeredCapital: '8000万元',
+        paidInCapital: '7500万元',
+        registeredAddress: '广东省广州市天河区天河路123号 邮编510000',
+        companyType: '股份有限公司',
+        businessTerm: '2016/9/1 至 长期',
+        employeeScale: '500-999人',
+        insuredEmployees: '856 (2024年报)',
+        registrationAuthority: '广州市市场监督管理局',
+        phone: '020-88888888',
+        email: 'contact@guangzhou-tech.com',
+        website: 'https://www.guangzhou-tech.com',
+        description: '广州某某科技股份有限公司专注于人工智能、大数据、云计算等前沿技术的研发和应用，为客户提供创新的技术解决方案。',
+        businessScope: '人工智能技术开发；大数据技术开发；云计算技术开发；计算机软件及硬件开发；技术转让、技术咨询、技术服务；销售自行开发的产品；货物进出口、技术进出口。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '深圳某某咨询有限公司': {
+        abbreviation: '深圳咨询',
+        creditCode: '91440300MA04567890',
+        legalRepresentative: '王某某',
+        establishmentDate: '2014/6/18',
+        registeredCapital: '1500万元',
+        paidInCapital: '1200万元',
+        registeredAddress: '广东省深圳市南山区科技园南区 邮编518057',
+        companyType: '有限责任公司',
+        businessTerm: '2014/6/18 至 长期',
+        employeeScale: '30-49人',
+        insuredEmployees: '42 (2024年报)',
+        registrationAuthority: '深圳市市场监督管理局',
+        phone: '0755-88888888',
+        email: 'info@shenzhen-consulting.com',
+        website: 'https://www.shenzhen-consulting.com',
+        description: '深圳某某咨询有限公司提供企业管理咨询、战略规划、市场调研等专业咨询服务，帮助企业提升管理水平和市场竞争力。',
+        businessScope: '企业管理咨询；战略规划咨询；市场调研；投资咨询；财务咨询；人力资源咨询；市场营销策划；会议服务；承办展览展示活动。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+      },
+      '施非凡': {
+        creditCode: undefined,
+        legalRepresentative: undefined,
+        establishmentDate: undefined,
+        registeredAddress: '江苏省苏州市工业园区',
+        phone: '13800138000',
+        email: 'shifeifan@example.com'
+      }
+    };
+
+    const defaultData: Partial<RespondentInfo> = {
+      abbreviation: name.length > 8 ? name.substring(0, 4) : name,
+      creditCode: isOpponent ? '91110000MA01234567' : '91320594MA1WXXXXXX',
+      legalRepresentative: '王某某',
+      establishmentDate: '2020/1/1',
+      registeredCapital: '1000万元',
+      paidInCapital: '800万元',
+      registeredAddress: isOpponent ? '北京市朝阳区某某路100号 邮编100000' : '江苏省苏州市工业园区某某路200号 邮编215000',
+      companyType: '有限责任公司',
+      businessTerm: '2020/1/1 至 长期',
+      employeeScale: '10-49人',
+      insuredEmployees: '25 (2024年报)',
+      registrationAuthority: isOpponent ? '北京市市场监督管理局' : '苏州市市场监督管理局',
+      phone: isOpponent ? '010-12345678' : '0512-12345678',
+      email: isOpponent ? 'contact@opponent.com' : 'contact@respondent.com',
+      website: isOpponent ? 'https://www.opponent.com' : 'https://www.respondent.com',
+      description: `${name}是一家专业的企业，致力于为客户提供优质的产品和服务。`,
+      businessScope: '技术开发、技术转让、技术咨询、技术服务；销售自行开发的产品；货物进出口、技术进出口；企业管理咨询；会议服务。（依法须经批准的项目，经相关部门批准后方可开展经营活动）'
+    };
+
+    const specificData = companyDataMap[name] || {};
+    
+    return {
+      name,
+      type: '公司',
+      source: 'system',
+      ...defaultData,
+      ...specificData
+    } as RespondentInfo;
+  };
+
+  const selectRespondent = (name: string) => {
+    const info = generateCompanyInfo(name, false);
+    updateBasicInfo({ respondent: info });
+    setRespondentInput(name);
+    setShowRespondentResults(false);
+    // Open right panel with respondent info
+    setPanelMode({ type: 'respondent', data: info });
+  };
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target as Node)) {
+        setShowCategoryDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Mock Search Opponent
+  const handleOpponentSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setOpponentInput(val);
+    setShowOpponentResults(val.length > 1);
+  };
+
+  const selectOpponent = (name: string) => {
+    const info = generateCompanyInfo(name, true);
+    updateBasicInfo({ opponent: info, opponentName: name });
+    setOpponentInput(name);
+    setShowOpponentResults(false);
+    // Open right panel with opponent info
+    setPanelMode({ type: 'respondent', data: info });
+  };
+
+  const selectCategory = (code: string) => {
+    setSelectedCategory(code);
+    setShowCategoryDropdown(false);
+  };
+  
+  // Mock function to get available categories for a trademark
+  const getAvailableCategories = (tmNumber: string): string[] => {
+    // Mock: 根据商标号返回支持的类别（实际应该从API获取）
+    // 示例：某些商标号只支持特定类别
+    if (tmNumber.includes('1') || tmNumber.includes('2')) {
+      return ['01', '09', '25']; // 示例：只支持这几个类别
+    }
+    if (tmNumber.includes('3') || tmNumber.includes('4')) {
+      return ['35', '42']; // 示例：只支持这几个类别
+    }
+    // 默认支持所有类别
+    return TRADEMARK_CATEGORIES.map(cat => cat.code);
+  };
+
+  // Search Trademark
+  const handleSearchTrademark = async () => {
+    if (!tmNumber) return;
+    
+    setIsSearching(true);
+    setSearchResult(null);
+    setSelectedCategory('');
+    
+    // Simulate API call
+    setTimeout(() => {
+      // Mock: 50% chance of finding trademark
+      const found = Math.random() > 0.5;
+      
+      // Get available categories for this trademark
+      const categories = getAvailableCategories(tmNumber);
+      setAvailableCategories(categories);
+      
+      // If only one category is available, auto-select it
+      if (categories.length === 1) {
+        setSelectedCategory(categories[0]);
+      }
+      
+      if (found) {
+        // Mock found trademark data
+        const mockNames = ['保时米', '圣戈鲁', '智联科技', '创新未来', '卓越品质'];
+        const randomName = mockNames[Math.floor(Math.random() * mockNames.length)];
+        // Use applicant from existing respondent or use a default mock applicant
+        const mockApplicants = ['圣戈鲁科技(宜兴)有限公司', '苏州某某科技有限公司', '北京某某商贸有限公司'];
+        const mockApplicant = basicInfo.respondent?.name || mockApplicants[Math.floor(Math.random() * mockApplicants.length)];
+        
+        setSearchResult({
+          found: true,
+          name: randomName,
+          data: {
+            name: randomName,
+            applicant: mockApplicant,
+            applicantAddress: '江苏省宜兴市新街街道西九大道118号8号楼',
+            applicationDate: new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+            announcementDate: new Date(Date.now() + Math.random() * 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+            agent: Math.random() > 0.5 ? '邮寄办理' : '北京某某知识产权代理有限公司',
+            oppositionDeadline: new Date(Date.now() + Math.random() * 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+            announcement: '初审公告'
+          }
+        });
+      } else {
+        setSearchResult({
+          found: false
+        });
+      }
+      setIsSearching(false);
+    }, 800);
+  };
+
+  // Mock Add Trademark
+  const handleAddTrademark = async () => {
+    if (!tmNumber) return;
+    
+    // Check if already has a trademark
+    if (basicInfo.respondentTrademarks.length > 0) {
+      alert('只能添加一个被异议商标');
+      return;
+    }
+    
+    // If no category selected, auto-search and prompt
+    if (!selectedCategory) {
+      // Auto-search if not searched yet
+      if (!searchResult) {
+        await handleSearchTrademark();
+      }
+      
+      // Get available categories
+      const categories = availableCategories.length > 0 ? availableCategories : getAvailableCategories(tmNumber);
+      setAvailableCategories(categories);
+      
+      // If only one category, auto-select it
+      if (categories.length === 1) {
+        setSelectedCategory(categories[0]);
+        // Continue to add after auto-selecting
+        setTimeout(() => {
+          handleAddTrademark();
+        }, 100);
+        return;
+      }
+      
+      // Prompt user to select category
+      alert('请选择商标类别');
+      setShowCategoryDropdown(true);
+      return;
+    }
+    
+    // Use fixed trademark name from search result or default
+    const trademarkName = searchResult?.found ? searchResult.name! : '圣戈鲁';
+    
+    // Parse category with fixed detailed goods
+    const code = selectedCategory;
+    
+    // Fixed similar group based on category
+    const similarGroupMap: Record<string, string> = {
+      '01': '0115',
+      '09': '0901',
+      '25': '2501',
+      '35': '3501',
+      '42': '4209',
+      '43': '4301'
+    };
+    const similarGroup = similarGroupMap[code] || undefined;
+    
+    // Fixed detailed goods based on category
+    const goodsMap: Record<string, string> = {
+      '01': '0115 工业用黏合剂\n0115 导电胶黏剂',
+      '09': '0901 计算机软件；可下载的计算机程序；电子出版物\n0902 数据处理设备；计算机外围设备',
+      '25': '2501 服装；鞋；帽\n2502 婴儿服装；婴儿鞋',
+      '35': '3501 广告宣传；商业管理；市场营销；推销（替他人）\n3502 商业管理咨询；商业信息',
+      '42': '4209 技术研究；计算机编程；软件设计',
+      '43': '4301 提供餐饮服务；餐厅服务'
+    };
+    const goods = goodsMap[code] || `第${code}类商品/服务`;
+    
+    const catList = [{
+      code: code,
+      status: '受理中' as const,
+      similarGroup,
+      goods
+    }];
+
+    // Fixed dates (based on current date)
+    const applicationDate = '2025-07-07';
+    const announcementDate = '2025-10-20';
+    const oppositionDeadline = '2026-01-20';
+
+    // Get applicant from search result or use default
+    const applicantName = searchResult?.data?.applicant || '圣戈鲁科技(宜兴)有限公司';
+    
+    // Fixed complete trademark data
+    const newTm: TrademarkItem = {
+      id: Math.random().toString(36),
+      name: trademarkName,
+      number: tmNumber,
+      applicant: applicantName,
+      applicantAddress: '江苏省宜兴市新街街道西九大道118号8号楼',
+      status: '受理中',
+      date: applicationDate,
+      applicationDate: applicationDate,
+      announcementDate: announcementDate,
+      agent: '邮寄办理',
+      oppositionDeadline: oppositionDeadline,
+      announcement: '初审公告',
+      categories: catList
+    };
+    
+    addRespondentTrademark(newTm);
+    
+    // Auto-fill respondent info if not set and trademark has applicant
+    if (!basicInfo.respondent && applicantName && applicantName !== '未知申请人') {
+      const respondentInfo = generateCompanyInfo(applicantName, false);
+      updateBasicInfo({ respondent: respondentInfo });
+      setRespondentInput(applicantName);
+    }
+    
+    setTmNumber('');
+    setSelectedCategory('');
+    setAvailableCategories([]);
+    setSearchResult(null);
+  };
+
+  const handleViewTrademark = (tm: TrademarkItem) => {
+    setPanelMode({ type: 'trademark', data: tm, selectedCategoryCode: tm.categories[0]?.code });
+  };
+
+  const handleStart = () => {
+    if (basicInfo.respondent && basicInfo.respondentTrademarks.length > 0) {
+      updateBasicInfo({ opponentName: opponentInput });
+      setPanelMode({ type: 'search' }); // Switch to search mode
+      startSearch(); // Start search with configured tasks
+    }
+  };
+
+  const toggleSearchTask = (taskId: string) => {
+    if (configuredSearchTasks.includes(taskId)) {
+      setConfiguredSearchTasks(configuredSearchTasks.filter(id => id !== taskId));
+    } else {
+      setConfiguredSearchTasks([...configuredSearchTasks, taskId]);
+    }
+  };
+
+  const getTaskIcon = (source: string) => {
+    if (source.includes('企查查')) return <Database className="w-4 h-4" />;
+    if (source.includes('商标公开数据') || source.includes('最新知产数据')) return <FileTextIcon className="w-4 h-4" />;
+    if (source.includes('百度')) return <Search className="w-4 h-4" />;
+    if (source.includes('商标局') || source.includes('商评委')) return <Globe className="w-4 h-4" />;
+    return <Database className="w-4 h-4" />;
+  };
+
+  return (
+    <Card className="shadow-sm border-slate-200 w-full max-w-4xl mx-auto">
+      <CardHeader className="pb-4 border-b border-slate-100">
+        <CardTitle className="text-base font-bold text-slate-900">基础信息</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-8 pt-6">
+        
+        {/* 1. Trademark Info */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs">1</span>
+              被异议商标信息
+            </h4>
+            <span className="text-xs text-slate-500">
+              已添加 <span className="font-bold text-slate-900">{basicInfo.respondentTrademarks.length}</span> 个商标，
+              共 <span className="font-bold text-slate-900">
+                {basicInfo.respondentTrademarks.reduce((acc, tm) => acc + tm.categories.length, 0)}
+              </span> 个类别
+            </span>
+          </div>
+
+          {/* Add Form */}
+          <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-500">被异议商标号 <span className="text-red-500">*</span></label>
+                <Input 
+                  placeholder="输入商标号" 
+                  value={tmNumber}
+                  onChange={e => setTmNumber(e.target.value)}
+                  className="bg-white"
+                />
+              </div>
+              <div className="space-y-1 relative" ref={categoryDropdownRef}>
+                <label className="text-xs font-medium text-slate-500">商标类别 <span className="text-red-500">*</span></label>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // If no available categories yet, get them first
+                      if (availableCategories.length === 0 && tmNumber) {
+                        const categories = getAvailableCategories(tmNumber);
+                        setAvailableCategories(categories);
+                      }
+                      setShowCategoryDropdown(!showCategoryDropdown);
+                    }}
+                    className={cn(
+                      "w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-left flex items-center justify-between hover:border-slate-300 transition-colors",
+                      selectedCategory ? "text-slate-900" : "text-slate-400"
+                    )}
+                  >
+                    <span>
+                      {selectedCategory 
+                        ? selectedCategory
+                        : '请选择商标类别'}
+                    </span>
+                    <ChevronDown className={cn(
+                      "w-4 h-4 text-slate-400 transition-transform",
+                      showCategoryDropdown && "rotate-180"
+                    )} />
+                  </button>
+                  
+                  {/* Dropdown */}
+                  {showCategoryDropdown && (
+                    <div className="absolute z-20 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                      <div className="p-2 text-xs text-slate-400 bg-slate-50 border-b border-slate-100 sticky top-0">
+                        商标类别（单选）
+                      </div>
+                      <div className="p-2 grid grid-cols-5 gap-1">
+                        {TRADEMARK_CATEGORIES.map(cat => {
+                          const isSelected = selectedCategory === cat.code;
+                          const isAvailable = availableCategories.length === 0 || availableCategories.includes(cat.code);
+                          return (
+                            <button
+                              key={cat.code}
+                              type="button"
+                              onClick={() => {
+                                if (isAvailable) {
+                                  selectCategory(cat.code);
+                                }
+                              }}
+                              disabled={!isAvailable}
+                              className={cn(
+                                "px-2 py-1.5 text-xs rounded transition-colors text-center",
+                                !isAvailable && "opacity-40 cursor-not-allowed",
+                                isSelected
+                                  ? "bg-blue-100 text-blue-700 border border-blue-300 font-medium"
+                                  : isAvailable
+                                  ? "bg-slate-50 text-slate-600 hover:bg-slate-100 border border-transparent"
+                                  : "bg-slate-50 text-slate-400 border border-transparent"
+                              )}
+                            >
+                              {cat.code}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button 
+                  onClick={handleSearchTrademark} 
+                  disabled={!tmNumber || isSearching}
+                  variant="outline"
+                  className="px-3"
+                >
+                  <Search className={cn("w-4 h-4", isSearching && "animate-spin")} />
+                </Button>
+                <Button 
+                  onClick={handleAddTrademark} 
+                  disabled={!tmNumber || basicInfo.respondentTrademarks.length > 0} 
+                  className="bg-blue-600 text-white hover:bg-blue-700"
+                  title={basicInfo.respondentTrademarks.length > 0 ? '只能添加一个被异议商标' : ''}
+                >
+                  <Plus className="w-4 h-4 mr-1" /> 添加
+                </Button>
+              </div>
+            </div>
+            
+            {/* Search Result */}
+            {searchResult && (
+              <div className={cn(
+                "p-3 rounded-lg border text-sm animate-in fade-in slide-in-from-top-2",
+                searchResult.found 
+                  ? "bg-blue-50 border-blue-200 text-blue-900"
+                  : "bg-amber-50 border-amber-200 text-amber-900"
+              )}>
+                {searchResult.found ? (
+                  <div className="flex items-center gap-2">
+                    <Check className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                    <span>已找到商标: <span className="font-semibold">{searchResult.name}</span></span>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2">
+                    <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <span>当前未在公开数据库中找到相关商标，您可以先添加，我们将实时查询第三方平台的信息。</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Grid List */}
+          {basicInfo.respondentTrademarks.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {basicInfo.respondentTrademarks.map((tm) => (
+                <div 
+                  key={tm.id}
+                  className="p-3 rounded-lg border transition-all hover:shadow-md group relative overflow-hidden bg-white border-slate-200 hover:border-blue-200"
+                >
+                  <div className="flex justify-between items-start mb-2">
+                    <div 
+                      onClick={() => handleViewTrademark(tm)}
+                      className="font-bold text-slate-900 truncate pr-2 flex items-center gap-1 cursor-pointer flex-1"
+                    >
+                      {tm.name}
+                      <Eye className="w-3 h-3 text-slate-300 group-hover:text-blue-500 transition-colors" />
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm('确定要删除这个商标吗？')) {
+                          removeRespondentTrademark(tm.id);
+                        }
+                      }}
+                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-all"
+                      title="删除"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="text-xs text-slate-500 font-mono mb-2 flex items-center justify-between">
+                    <span>商标号: {tm.number}</span>
+                    {tm.applicationDate && (
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {tm.applicationDate}
+                      </span>
+                    )}
+                  </div>
+                  
+                  {/* Category Badges with Status */}
+                  <div className="flex flex-wrap gap-1">
+                    {tm.categories.slice(0, 4).map(cat => (
+                      <span key={cat.code} className={cn(
+                        "text-[10px] px-1.5 py-0.5 rounded border flex items-center gap-0.5",
+                        cat.status === '已注册' ? "bg-green-50 text-green-700 border-green-200" :
+                        cat.status === '受理中' ? "bg-yellow-50 text-yellow-700 border-yellow-200" :
+                        "bg-red-50 text-red-700 border-red-200"
+                      )}>
+                        {cat.code}类
+                        {cat.status === '已注册' && <Check className="w-2.5 h-2.5" />}
+                        {cat.status === '受理中' && <Clock className="w-2.5 h-2.5" />}
+                        {cat.status === '驳回' && <X className="w-2.5 h-2.5" />}
+                      </span>
+                    ))}
+                    {tm.categories.length > 4 && (
+                      <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                        +{tm.categories.length - 4}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 2. Respondent Info */}
+        <div className="space-y-4 pt-4 border-t border-slate-100">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs">2</span>
+              被异议人信息
+            </h4>
+            {basicInfo.respondent && (
+              <button
+                onClick={() => setPanelMode({ type: 'respondent', data: basicInfo.respondent! })}
+                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium"
+              >
+                <Eye className="w-3 h-3" />
+                查看详情
+              </button>
+            )}
+          </div>
+          
+          <div className="relative">
+            <label className="text-xs font-semibold text-slate-500 mb-1.5 block">
+              被异议人名称 <span className="text-red-500">*</span>
+              {basicInfo.respondent && basicInfo.respondentTrademarks.length > 0 && (
+                <span className="ml-2 text-xs text-blue-600 font-normal">(已根据商标申请人自动填充)</span>
+              )}
+            </label>
+            <div className="relative">
+              <Input 
+                placeholder="请输入被异议人名称" 
+                value={respondentInput}
+                onChange={handleRespondentSearch}
+                className={cn("pl-9", basicInfo.respondent && basicInfo.respondentTrademarks.length > 0 && "bg-blue-50/50")}
+                readOnly={basicInfo.respondent && basicInfo.respondentTrademarks.length > 0}
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            </div>
+            
+            {/* Search Dropdown Mock */}
+            {showRespondentResults && !(basicInfo.respondent && basicInfo.respondentTrademarks.length > 0) && (
+              <div className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                <div className="p-2 text-xs text-slate-400 bg-slate-50">搜索结果</div>
+                {['施非凡', '苏州某某科技有限公司', '北京某某商贸有限公司'].filter(n => n.includes(respondentInput)).map(name => (
+                  <div 
+                    key={name}
+                    className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer text-slate-700 flex items-center justify-between group"
+                    onClick={() => selectRespondent(name)}
+                  >
+                    <span className="font-medium">{name}</span>
+                    <span className="text-xs text-slate-400 group-hover:text-blue-500">选择</span>
+                  </div>
+                ))}
+                <div 
+                  className="px-4 py-2.5 text-sm hover:bg-slate-50 cursor-pointer text-blue-600 border-t border-slate-100"
+                  onClick={() => selectRespondent(respondentInput)}
+                >
+                  使用 "{respondentInput}" (手动填写)
+                </div>
+              </div>
+            )}
+            
+            {!basicInfo.respondent && (
+              <p className="text-xs text-slate-400 mt-1.5">添加商标后，将根据商标申请人信息自动填充</p>
+            )}
+          </div>
+        </div>
+
+        {/* 3. Opponent Info */}
+        <div className="space-y-4 pt-4 border-t border-slate-100">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs">3</span>
+              异议人信息
+            </h4>
+            {basicInfo.opponent && (
+              <button
+                onClick={() => setPanelMode({ type: 'respondent', data: basicInfo.opponent! })}
+                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium"
+              >
+                <Eye className="w-3 h-3" />
+                查看详情
+              </button>
+            )}
+          </div>
+          <div className="relative">
+            <label className="text-xs font-semibold text-slate-500 mb-1.5 block">异议人名称</label>
+            <div className="relative">
+              <Input 
+                placeholder="请输入异议人名称" 
+                value={opponentInput}
+                onChange={handleOpponentSearch}
+                className="pl-9"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            </div>
+            
+            {/* Search Dropdown Mock */}
+            {showOpponentResults && (
+              <div className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                <div className="p-2 text-xs text-slate-400 bg-slate-50">搜索结果</div>
+                {mockOpponents.filter(name => name.includes(opponentInput)).map(name => (
+                  <div 
+                    key={name}
+                    className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer text-slate-700 flex items-center justify-between group"
+                    onClick={() => selectOpponent(name)}
+                  >
+                    <span className="font-medium">{name}</span>
+                    <span className="text-xs text-slate-400 group-hover:text-blue-500">选择</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            {!basicInfo.opponent && (
+              <p className="text-xs text-slate-400 mt-1.5">请输入异议人名称进行搜索</p>
+            )}
+          </div>
+        </div>
+
+        {/* Action */}
+        <div className="pt-4">
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => setShowSearchConfigModal(true)}
+              disabled={!basicInfo.respondent || basicInfo.respondentTrademarks.length === 0}
+              variant="outline"
+              className="h-10 text-sm font-medium border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Settings className="w-4 h-4 mr-2" />
+              配置检索任务
+            </Button>
+            <Button 
+              onClick={handleStart} 
+              className="flex-1 h-10 text-sm font-medium shadow-sm bg-blue-600 hover:bg-blue-700"
+              disabled={!basicInfo.respondent || basicInfo.respondentTrademarks.length === 0}
+            >
+              确认基础信息，开始检索
+            </Button>
+          </div>
+        </div>
+
+      </CardContent>
+
+      {/* Search Config Modal */}
+      {showSearchConfigModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setShowSearchConfigModal(false)}>
+          <div 
+            className="w-[600px] h-[600px] max-h-[80vh] bg-white rounded-xl shadow-xl border border-slate-100 overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header - Fixed */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex-shrink-0">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">检索任务配置</h2>
+                <p className="text-xs text-slate-500 mt-1">选择需要执行的检索任务</p>
+              </div>
+              <button 
+                onClick={() => setShowSearchConfigModal(false)} 
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content - Scrollable */}
+            <div className="flex-1 overflow-y-auto p-6">
+              <div className="space-y-3">
+                {AVAILABLE_SEARCH_TASKS.map((task) => {
+                  const isSelected = configuredSearchTasks.includes(task.id);
+                  return (
+                    <div
+                      key={task.id}
+                      onClick={() => toggleSearchTask(task.id)}
+                      className={cn(
+                        "p-4 rounded-lg border cursor-pointer transition-all hover:shadow-sm",
+                        isSelected
+                          ? "bg-blue-50 border-blue-200"
+                          : "bg-white border-slate-200 hover:border-slate-300"
+                      )}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className={cn(
+                          "w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 mt-0.5 transition-all",
+                          isSelected
+                            ? "bg-blue-600 border-blue-600"
+                            : "bg-white border-slate-300"
+                        )}>
+                          {isSelected && <Check className="w-3 h-3 text-white" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <div className="text-blue-600">
+                              {getTaskIcon(task.source)}
+                            </div>
+                            <h4 className="text-sm font-semibold text-slate-900">{task.name}</h4>
+                          </div>
+                          <p className="text-xs text-slate-500 mb-2">{task.description}</p>
+                          <div className="flex items-center gap-1 text-xs text-slate-400">
+                            <span>数据源:</span>
+                            <span className="font-medium text-slate-600">{task.source}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Footer - Fixed */}
+            <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-white flex-shrink-0">
+              <div className="text-xs text-slate-500">
+                已选择 <span className="font-semibold text-slate-900">{configuredSearchTasks.length}</span> 个检索任务
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  onClick={() => setShowSearchConfigModal(false)}
+                  variant="outline"
+                  className="text-sm"
+                >
+                  取消
+                </Button>
+                <Button
+                  onClick={() => {
+                    setShowSearchConfigModal(false);
+                  }}
+                  disabled={configuredSearchTasks.length === 0}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  确认
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};

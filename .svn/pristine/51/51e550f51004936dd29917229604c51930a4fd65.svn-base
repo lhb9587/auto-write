@@ -1,0 +1,605 @@
+import { create } from 'zustand';
+
+export type CaseType = 'invalid' | 'objection' | 'review';
+
+export interface Case {
+  id: string;
+  name: string;
+  type: CaseType;
+  remarks?: string;
+  updatedAt: string;
+  status: 'init' | 'processing' | 'completed';
+}
+
+export interface ResearchLog {
+  id: string;
+  taskId: string;
+  source: string;
+  url: string;
+  title: string;
+  content: string;
+  timestamp: string;
+}
+
+export interface SearchTask {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  status: 'pending' | 'loading' | 'completed';
+  result?: any;
+  logs?: ResearchLog[];
+}
+
+export interface TrademarkItem {
+  id: string;
+  name: string;
+  number: string;
+  applicant: string;
+  applicantNameEn?: string;
+  applicantAddress?: string;
+  applicantAddressEn?: string;
+  status: '已注册' | '受理中' | '驳回' | '无效';
+  date: string;
+  applicationDate?: string;
+  announcementDate?: string;
+  similarGroup?: string;
+  agent?: string;
+  oppositionDeadline?: string;
+  announcement?: string;
+  categories: { code: string; status: '已注册' | '受理中' | '驳回' | '无效'; goods?: string; similarGroup?: string }[];
+}
+
+export interface RespondentInfo {
+  name: string;
+  type: string;
+  creditCode?: string;
+  source: 'system' | 'manual';
+  // 扩展字段
+  abbreviation?: string; // 简称
+  legalRepresentative?: string; // 法定代表人
+  establishmentDate?: string; // 成立日期
+  registeredCapital?: string; // 注册资本
+  paidInCapital?: string; // 实缴资本
+  registeredAddress?: string; // 注册地址
+  companyType?: string; // 公司类型
+  businessTerm?: string; // 营业期限
+  employeeScale?: string; // 员工规模
+  insuredEmployees?: string; // 参保人数
+  registrationAuthority?: string; // 登记机关
+  phone?: string; // 联系电话
+  email?: string; // 邮箱地址
+  website?: string; // 官方网站
+  description?: string; // 公司简介
+  businessScope?: string; // 经营范围
+}
+
+export interface BasicInfo {
+  respondent?: RespondentInfo;
+  respondentTrademarks: TrademarkItem[];
+  opponentName?: string;
+  opponent?: RespondentInfo;
+}
+
+// Panel Mode - determines what the RightPanel should display
+export type PanelMode = 
+  | { type: 'idle' }
+  | { type: 'respondent'; data: RespondentInfo }
+  | { type: 'trademark'; data: TrademarkItem; selectedCategoryCode?: string }
+  | { type: 'search' };
+
+// Available search tasks template
+export const AVAILABLE_SEARCH_TASKS: Omit<SearchTask, 'status' | 'result' | 'logs'>[] = [
+  { 
+    id: 't1', 
+    name: '异议人经营范围、地址、状态检索', 
+    description: '检索异议人的成立时间、注册地址、登记状态、经营范围等信息', 
+    source: '企查查' 
+  },
+  { 
+    id: 't2', 
+    name: '被异议人及其关联主体的经营范围、地址、状态检索', 
+    description: '检索被异议人及其关联主体的成立时间、注册地址、登记状态、经营范围等信息，被异议人关联主体检查', 
+    source: '企查查' 
+  },
+  { 
+    id: 't3', 
+    name: '被异议商标检索', 
+    description: '检索被异议商标详情', 
+    source: '商标公开数据和最新知产数据' 
+  },
+  { 
+    id: 't4', 
+    name: '引证商标检索', 
+    description: '检索引证商标详情', 
+    source: '商标公开数据和最新知产数据' 
+  },
+  { 
+    id: 't5', 
+    name: '被异议人申请注册的全部商标检索', 
+    description: '检索被异议人申请注册的全部商标数据，统计商标申请总量、跨类别数量，分析类别和品牌布局', 
+    source: '商标公开数据和最新知产数据' 
+  },
+  { 
+    id: 't6', 
+    name: '近似商标和商号检索', 
+    description: '检索是否存在被异议人及其关联主体的商标/商号与异议人及其他知名企业的在先商标/商号近似', 
+    source: '商标公开数据' 
+  },
+  { 
+    id: 't7', 
+    name: '被异议人被异议、被无效、被驳回的裁定文书检索', 
+    description: '检索被异议人被异议、被无效、被驳回的裁定', 
+    source: '最新知产数据' 
+  },
+  { 
+    id: 't8', 
+    name: '被异议人商标使用证据检索', 
+    description: '检索被异议人商标使用证据', 
+    source: '百度' 
+  },
+  { 
+    id: 't9', 
+    name: '被异议人商标转让信息检索', 
+    description: '检索被异议人商标是否存在转让/转让', 
+    source: '百度' 
+  },
+  { 
+    id: 't10', 
+    name: '在先字号权检索', 
+    description: '检索我方字号在先使用证据', 
+    source: '百度' 
+  },
+  { 
+    id: 't11', 
+    name: '在先姓名权检索', 
+    description: '检索我方法人/股东姓名在先使用证据', 
+    source: '百度' 
+  },
+];
+
+interface CaseState {
+  cases: Case[];
+  currentCaseId: string | null;
+  isModalOpen: boolean;
+  workflowStep: 'init' | 'basic_info' | 'search_config' | 'searching' | 'results' | 'document';
+  basicInfo: BasicInfo;
+  searchTasks: SearchTask[];
+  configuredSearchTasks: string[]; // Selected task IDs
+  activeDataSource: string | null;
+  globalLogs: ResearchLog[];
+  panelMode: PanelMode;
+  generatedDocuments: {
+    objectionPlan: boolean; // 异议方案
+    objectionReason: boolean; // 异议理由书
+  };
+  
+  // Actions
+  setModalOpen: (isOpen: boolean) => void;
+  addCase: (newCase: Omit<Case, 'id' | 'updatedAt' | 'status'>) => void;
+  updateCase: (id: string, data: Partial<Case>) => void;
+  deleteCase: (id: string) => void;
+  selectCase: (id: string | null) => void;
+  updateBasicInfo: (info: Partial<BasicInfo>) => void;
+  addRespondentTrademark: (tm: TrademarkItem) => void;
+  removeRespondentTrademark: (tmId: string) => void;
+  setConfiguredSearchTasks: (taskIds: string[]) => void;
+  setWorkflowStep: (step: CaseState['workflowStep']) => void;
+  startSearch: () => void;
+  completeTask: (taskId: string, result: any) => void;
+  resetWorkflow: () => void;
+  setPanelMode: (mode: PanelMode) => void;
+  setTrademarkCategory: (tmId: string, categoryCode: string) => void;
+  generateDocument: (type: 'objectionPlan' | 'objectionReason') => void;
+}
+
+// Mock trademark data from image
+const mockTrademark: TrademarkItem = {
+  id: 'tm-86347937',
+  name: '圣戈鲁',
+  number: '86347937',
+  applicant: '圣戈鲁科技(宜兴)有限公司',
+  applicantAddress: '江苏省宜兴市新街街道西九大道118号8号楼',
+  status: '受理中',
+  date: '2025-07-07',
+  applicationDate: '2025-07-07',
+  announcementDate: '2025-10-20',
+  agent: '邮寄办理',
+  oppositionDeadline: '2026-01-20',
+  announcement: '初审公告',
+  categories: [{
+    code: '1',
+    status: '受理中',
+    similarGroup: '0115',
+    goods: '0115 工业用黏合剂\n0115 导电胶黏剂'
+  }]
+};
+
+const initialBasicInfo: BasicInfo = {
+  respondent: undefined,
+  respondentTrademarks: [],
+  opponentName: '',
+  opponent: undefined
+};
+
+export const useCaseStore = create<CaseState>((set, get) => ({
+  cases: [
+    {
+      id: '1',
+      name: '无效宣告20231024检索任务',
+      type: 'invalid',
+      updatedAt: '2023-10-24 14:30',
+      status: 'processing'
+    }
+  ],
+  currentCaseId: null,
+  isModalOpen: false,
+  workflowStep: 'init',
+  basicInfo: initialBasicInfo,
+  searchTasks: [],
+  configuredSearchTasks: AVAILABLE_SEARCH_TASKS.map(t => t.id), // Default: all tasks selected
+  activeDataSource: null,
+  globalLogs: [],
+  panelMode: { type: 'idle' },
+  generatedDocuments: {
+    objectionPlan: false,
+    objectionReason: false
+  },
+
+  setModalOpen: (isOpen) => set({ isModalOpen: isOpen }),
+
+  addCase: (newCase) => {
+    const id = Math.random().toString(36).substr(2, 9);
+    const caseItem: Case = {
+      ...newCase,
+      id,
+      updatedAt: new Date().toLocaleString(),
+      status: 'init'
+    };
+    set((state) => ({
+      cases: [caseItem, ...state.cases],
+      currentCaseId: id,
+      workflowStep: 'init',
+      basicInfo: initialBasicInfo,
+      searchTasks: [],
+      globalLogs: []
+    }));
+  },
+
+  updateCase: (id, data) => set((state) => ({
+    cases: state.cases.map(c => c.id === id ? { ...c, ...data, updatedAt: new Date().toLocaleString() } : c)
+  })),
+
+  deleteCase: (id) => set((state) => ({
+    cases: state.cases.filter(c => c.id !== id),
+    currentCaseId: state.currentCaseId === id ? null : state.currentCaseId
+  })),
+
+  selectCase: (id) => set({ 
+    currentCaseId: id,
+    workflowStep: id ? 'init' : 'init',
+    globalLogs: [],
+    basicInfo: initialBasicInfo // Reset for demo
+  }),
+
+  updateBasicInfo: (info) => set((state) => ({ 
+    basicInfo: { ...state.basicInfo, ...info }
+  })),
+
+  addRespondentTrademark: (tm) => set((state) => ({
+    basicInfo: {
+      ...state.basicInfo,
+      respondentTrademarks: [...state.basicInfo.respondentTrademarks, tm]
+    }
+  })),
+
+  removeRespondentTrademark: (tmId) => set((state) => ({
+    basicInfo: {
+      ...state.basicInfo,
+      respondentTrademarks: state.basicInfo.respondentTrademarks.filter(tm => tm.id !== tmId)
+    }
+  })),
+
+  setConfiguredSearchTasks: (taskIds) => set({ configuredSearchTasks: taskIds }),
+
+  setWorkflowStep: (step) => set({ workflowStep: step }),
+
+  startSearch: () => {
+    const { configuredSearchTasks } = get();
+    
+    // Initialize tasks based on configured selection
+    const tasks: SearchTask[] = AVAILABLE_SEARCH_TASKS
+      .filter(task => configuredSearchTasks.includes(task.id))
+      .map(task => ({
+        ...task,
+        status: 'pending' as const
+      }));
+    
+    set({ 
+      searchTasks: tasks, 
+      workflowStep: 'searching',
+      globalLogs: []
+    });
+
+    // Simulate execution
+    const executeTask = (index: number) => {
+      if (index >= tasks.length) {
+        set({ activeDataSource: null });
+        return;
+      }
+
+      const task = tasks[index];
+      
+      set((state) => ({
+        searchTasks: state.searchTasks.map(t => 
+          t.id === task.id ? { ...t, status: 'loading' } : t
+        ),
+        activeDataSource: task.source
+      }));
+
+      // Simulate streaming logs
+      let logCount = 0;
+      const maxLogs = 3;
+      const logInterval = setInterval(() => {
+        if (logCount >= maxLogs) {
+          clearInterval(logInterval);
+          return;
+        }
+        
+        const newLog: ResearchLog = {
+          id: Math.random().toString(36),
+          taskId: task.id,
+          source: task.source,
+          url: `https://www.example.com/search?q=${task.name}`,
+          title: `检索结果 - ${task.name} - ${logCount + 1}`,
+          content: `正在分析 ${task.source} 中的数据... 发现相关记录 ${Math.floor(Math.random() * 100)} 条...`,
+          timestamp: new Date().toLocaleTimeString()
+        };
+
+        set((state) => ({
+          globalLogs: [...state.globalLogs, newLog]
+        }));
+        logCount++;
+      }, 500);
+
+      // Wait and complete
+      setTimeout(() => {
+        clearInterval(logInterval);
+        let resultData = null;
+        
+        // Mock data based on task ID
+        if (task.id === 't1') {
+          // 异议人经营范围、地址、状态检索
+          resultData = {
+            type: 'subject',
+            data: {
+              name: '异议人示例公司',
+              status: '存续',
+              establishmentDate: '2010/8/10',
+              address: '北京市朝阳区××路××号',
+              scope: '知识产权服务；商标代理；法律咨询服务。'
+            }
+          };
+        } else if (task.id === 't2') {
+          // 被异议人及其关联主体的经营范围、地址、状态检索
+          resultData = {
+            type: 'subject',
+            data: {
+              name: '被异议人示例公司',
+              status: '存续',
+              establishmentDate: '2018/5/20',
+              address: '江苏省苏州市工业园区××路××号',
+              scope: '计算机软件开发；信息技术咨询服务；电子产品销售。',
+              hasIntellectualProperty: false,
+              analysis: '双方属于同领域、同地域经营者，被异议人关联公司经营范围中包含了知识产权，被异议人已注销',
+              relatedEntities: [
+                {
+                  name: '关联公司A',
+                  scope: '商标代理；知识产权咨询；法律咨询服务',
+                  hasIntellectualProperty: true
+                },
+                {
+                  name: '关联公司B',
+                  scope: '计算机软件开发；信息技术咨询服务',
+                  hasIntellectualProperty: false
+                },
+                {
+                  name: '关联公司C',
+                  scope: '知识产权代理；专利代理；版权代理',
+                  hasIntellectualProperty: true
+                }
+              ],
+              relatedEntitiesSummary: '关联公司A的经营范围中含有：商标代理或者知识产权咨询'
+            }
+          };
+        } else if (task.id === 't3') {
+          // 被异议商标检索
+          resultData = {
+            type: 'trademark',
+            data: {
+              target: {
+                image: true,
+                name: '澳长鑫非凡小食',
+                number: '86347937',
+                category: '第35类',
+                applicationDate: '2025-07-07',
+                announcementDate: '2025-10-20',
+                goods: '广告；市场营销；商业管理和商业经营的咨询服务；商业业务的经营管理辅助；商业组织和经营咨询'
+              },
+              citations: [
+                {
+                  name: '长鑫',
+                  number: '62445494',
+                  category: '第35类',
+                  applicationDate: '2024-05-15'
+                },
+                {
+                  name: '长鑫',
+                  number: '59339503',
+                  category: '第35类',
+                  applicationDate: '2023-08-20'
+                },
+                {
+                  name: '长鑫存储',
+                  number: '58349188',
+                  category: '第35类',
+                  applicationDate: '2024-01-10'
+                },
+                {
+                  name: '长鑫存储',
+                  number: '61115051',
+                  category: '第35类',
+                  applicationDate: '2023-12-05'
+                },
+                {
+                  name: '长鑫科技',
+                  number: '79328179',
+                  category: '第35类',
+                  applicationDate: '2024-03-20'
+                }
+              ],
+              similarityAnalysis: '被异议商标"澳长鑫非凡小食"与异议人引证的第62445494号"长鑫"、第59339503号"长鑫"、第58349188号"长鑫存储"、第61115051号"长鑫存储"、第79328179号"长鑫科技"等商标相比，其核心识别部分"长鑫"完全相同。根据《商标审查及审理标准》，商标的显著识别部分具有高度近似性，且"长鑫"作为争议双方商标的共用部分，属于核心识别要素，相关公众在隔离状态下施以一般注意力，极易将其视为同一主体或关联主体的系列商标。此外，被异议商标虽附加"澳""非凡小食"等描述性词汇，但该部分不具备显著区分作用，不足以削弱"长鑫"部分的识别强度。因此，被异议商标与引证商标在整体构成、呼叫方式及视觉印象上高度近似，已构成近似商标。',
+              serviceAnalysis: '被异议商标指定使用的"广告；市场营销；商业管理和商业经营的咨询服务；商业业务的经营管理辅助；商业组织和经营咨询"等服务，与异议人引证商标核定使用的"广告；市场营销；商业管理和组织咨询；为他人推销；人事管理咨询"等服务在服务内容、服务对象及服务目的上高度重合。根据《类似商品和服务区分表》第35类的分类标准，上述服务均属于商业运营支持服务领域，功能用途、服务方式及消费群体具有高度关联性。例如，商业管理咨询与商业组织咨询均涉及企业运营策略的制定，市场营销与广告推广均指向品牌宣传及市场拓展。因此，双方商标指定服务构成相同或类似服务，符合《商标法》第三十条规定的适用条件。'
+            }
+          };
+        } else if (task.id === 't4') {
+          // 引证商标检索
+          resultData = {
+            type: 'trademark',
+            data: {
+              items: [
+                { name: '长鑫', number: '62445494', category: '第35类', applicant: '异议人示例公司', applicationDate: '2024-05-15' },
+                { name: '长鑫', number: '59339503', category: '第35类', applicant: '异议人示例公司', applicationDate: '2023-08-20' },
+                { name: '长鑫存储', number: '58349188', category: '第35类', applicant: '异议人示例公司', applicationDate: '2024-01-10' },
+                { name: '长鑫存储', number: '61115051', category: '第35类', applicant: '异议人示例公司', applicationDate: '2023-12-05' },
+                { name: '长鑫科技', number: '79328179', category: '第35类', applicant: '异议人示例公司', applicationDate: '2024-03-20' }
+              ]
+            }
+          };
+        } else if (task.id === 't5') {
+          // 被异议人申请注册的全部商标检索
+          resultData = {
+            type: 'trademark',
+            data: {
+              totalCount: 15,
+              categoryCount: 8,
+              items: [
+                { number: '86347937', category: '第1类', status: '受理中' },
+                { number: '86347938', category: '第9类', status: '已注册' },
+                { number: '86347939', category: '第25类', status: '已注册' }
+              ]
+            }
+          };
+        } else if (task.id === 't6') {
+          // 近似商标和商号检索
+          resultData = {
+            type: 'trademark',
+            data: {
+              items: [
+                { number: '91234567', category: '第1类', applicant: '某某科技有限公司', similarity: '高', type: '商标' },
+                { number: '93456789', category: '第1类', applicant: '某某咨询有限公司', similarity: '中', type: '商号' }
+              ]
+            }
+          };
+        } else if (task.id === 't7') {
+          // 被异议人被异议、被无效、被驳回的裁定文书检索
+          resultData = {
+            type: 'document',
+            data: {
+              items: [
+                { title: '关于第86347937号商标无效宣告请求裁定书', type: '无效', date: '2023-05-15' },
+                { title: '关于第86347938号商标异议裁定书', type: '异议', date: '2022-08-20' }
+              ]
+            }
+          };
+        } else if (task.id === 't8') {
+          // 被异议人商标使用证据检索
+          resultData = {
+            type: 'evidence',
+            data: {
+              items: [
+                { title: '商标使用证据1', source: '百度', url: 'https://example.com/1' },
+                { title: '商标使用证据2', source: '百度', url: 'https://example.com/2' }
+              ]
+            }
+          };
+        } else if (task.id === 't9') {
+          // 被异议人商标转让信息检索
+          resultData = {
+            type: 'transfer',
+            data: {
+              hasTransfer: false,
+              items: []
+            }
+          };
+        } else if (task.id === 't10') {
+          // 在先字号权检索
+          resultData = {
+            type: 'evidence',
+            data: {
+              items: [
+                { title: '字号使用证据1', source: '百度', date: '2020-01-15' },
+                { title: '字号使用证据2', source: '百度', date: '2019-08-20' }
+              ]
+            }
+          };
+        } else if (task.id === 't11') {
+          // 在先姓名权检索
+          resultData = {
+            type: 'evidence',
+            data: {
+              items: [
+                { title: '姓名使用证据1', source: '百度', date: '2018-05-10' },
+                { title: '姓名使用证据2', source: '百度', date: '2017-12-25' }
+              ]
+            }
+          };
+        }
+
+        set((state) => ({
+          searchTasks: state.searchTasks.map(t => 
+            t.id === task.id ? { ...t, status: 'completed', result: resultData } : t
+          )
+        }));
+        
+        executeTask(index + 1);
+      }, 2500);
+    };
+
+    executeTask(0);
+  },
+
+  completeTask: (taskId, result) => set((state) => ({
+    searchTasks: state.searchTasks.map(t => 
+      t.id === taskId ? { ...t, status: 'completed', result } : t
+    )
+  })),
+
+  resetWorkflow: () => set({
+    workflowStep: 'init',
+    basicInfo: initialBasicInfo,
+    searchTasks: [],
+    activeDataSource: null,
+    globalLogs: [],
+    panelMode: { type: 'idle' }
+  }),
+  
+  setPanelMode: (mode) => set({ panelMode: mode }),
+
+  setTrademarkCategory: (tmId, categoryCode) => set((state) => {
+    if (state.panelMode.type !== 'trademark') return state;
+    const tm = state.basicInfo.respondentTrademarks.find(t => t.id === tmId);
+    if (!tm) return state;
+    return { 
+      panelMode: { type: 'trademark', data: tm, selectedCategoryCode: categoryCode } 
+    };
+  }),
+
+  generateDocument: (type) => set((state) => ({
+    generatedDocuments: {
+      ...state.generatedDocuments,
+      [type]: true
+    },
+    workflowStep: 'document'
+  }))
+}));
